@@ -210,6 +210,13 @@ body.ocupado::before{content:"";position:fixed;top:0;left:0;width:100%;height:3p
 .cl-esperando{opacity:.5;pointer-events:none;transition:opacity .12s}
 .cl-esq{border-radius:8px;background:linear-gradient(90deg,#eef1f6 25%,#f7f8fb 50%,#eef1f6 75%);background-size:200% 100%;animation:cl-brilho 1.1s linear infinite}
 @keyframes cl-brilho{from{background-position:200% 0}to{background-position:-200% 0}}
+  .troca-tam { font-size: 15px; }
+  .producao { margin: 12px 24px 4px; background: var(--cartao); border-radius: 12px; padding: 14px 16px; box-shadow: var(--sombra); overflow-x: auto; }
+  .producao-topo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .producao h2 { font-size: 16px; margin: 0 auto 0 0; }
+  .producao button { border: 1px solid var(--linha); background: #faf7f1; border-radius: 6px; padding: 5px 10px; font-size: 13px; }
+  .producao table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  .producao th { text-align: left; color: var(--suave); font-size: 12px; } .producao th, .producao td { padding: 6px 8px; border-bottom: 1px solid var(--linha); }
+  @media print { body * { visibility: hidden; } .producao, .producao * { visibility: visible; } .producao { position: absolute; inset: 0 0 auto 0; margin: 0; box-shadow: none; } .producao button { display: none; } }
 
 /* ---- CELULAR ---- */
 @media (max-width: 760px) {
@@ -258,7 +265,7 @@ const COLUNAS = [
   { id: "nao_quis", titulo: "Não quis", vazio: "—" },
 ];
 const app = document.getElementById("app");
-let estado = { token: null, email: null, dados: null, enc: null, pend: null, aba: "resolver", busca: "", etiqueta: "", quem: "",
+let estado = { token: null, email: null, dados: null, enc: null, tro: null, pend: null, aba: "resolver", busca: "", etiqueta: "", quem: "",
   minhas: false, verPerdidas: false, exemplo: false, cli: novoCli() };
 // Aba Clientes: tudo só na memória desta tela (nada de cliente vai para o computador); some ao sair ou fechar.
 function novoCli() {
@@ -361,7 +368,7 @@ function telaEntrada(passo, email, msg) {
 
 function sair(avisar = true) {
   if (estado.token && avisar) chamar("sair", {}).catch(() => {});
-  estado.token = null; estado.dados = null; estado.exemplo = false; estado.cli = novoCli();
+  estado.token = null; estado.dados = null; estado.tro = null; estado.exemplo = false; estado.cli = novoCli();
   apagarSessao();
   telaEntrada(1, "", avisar ? "Você saiu do CRM." : "Sua entrada venceu. Entre de novo.");
 }
@@ -370,6 +377,7 @@ function sair(avisar = true) {
 async function carregar() {
   if (estado.exemplo) {
     if (estado.aba === "encomendas" && !estado.enc) estado.enc = encomendasDeExemplo();
+    if (estado.aba === "trocas" && !estado.tro) estado.tro = trocasDeExemplo();
     if (estado.aba === "resolver" && !estado.pend) estado.pend = pendenciasDeExemplo();
     if (estado.aba === "oportunidades" && !estado.dados) estado.dados = dadosDeExemplo();
     if (estado.aba === "clientes" && !estado.cli.inicio) clientesDeExemplo();
@@ -385,6 +393,9 @@ async function carregar() {
     } else if (estado.aba === "resolver") {
       const d = await chamar("pendencias");
       estado.pend = d; estado.email = d.email;
+    } else if (estado.aba === "trocas") {
+      const d = await chamar("trocas");
+      estado.tro = d; estado.email = d.email;
     } else if (estado.aba === "encomendas") {
       const d = await chamar("encomendas");
       estado.enc = d; estado.email = d.email;
@@ -436,6 +447,7 @@ function cabecalho() {
         <button data-aba="resolver" class="${estado.aba === "resolver" ? "ativa" : ""}">A resolver${totalAResolver() ? `<span class="contador">${totalAResolver()}</span>` : ""}</button>
         <button data-aba="oportunidades" class="${estado.aba === "oportunidades" ? "ativa" : ""}">Oportunidades</button>
         <button data-aba="encomendas" class="${estado.aba === "encomendas" ? "ativa" : ""}">Encomendas e atacado</button>
+        <button data-aba="trocas" class="${estado.aba === "trocas" ? "ativa" : ""}">Trocas</button>
         <button data-aba="clientes" class="${estado.aba === "clientes" ? "ativa" : ""}">Clientes</button>
       </nav>
       <span class="quem">${estado.exemplo ? "exemplo" : esc(estado.email || "")}</span>
@@ -446,7 +458,7 @@ function cabecalho() {
 function ligarCabecalho() {
   document.getElementById("atualizar").onclick = () => { carregar(); aviso("Atualizado"); };
   const s = document.getElementById("sair"); if (s) s.onclick = () => sair(true);
-  const se = document.getElementById("sairExemplo"); if (se) se.onclick = () => { estado.exemplo = false; estado.dados = null; estado.enc = null; telaEntrada(1, "", ""); };
+  const se = document.getElementById("sairExemplo"); if (se) se.onclick = () => { estado.exemplo = false; estado.dados = null; estado.enc = null; estado.tro = null; telaEntrada(1, "", ""); };
   app.querySelectorAll("[data-aba]").forEach((b) => b.onclick = () => { estado.aba = b.dataset.aba; carregar(); });
 }
 
@@ -454,6 +466,7 @@ function desenhar() {
   if (estado.aba === "clientes") return desenharClientes();
   if (estado.aba === "resolver") return desenharResolver();
   if (estado.aba === "encomendas") return desenharEncomendas();
+  if (estado.aba === "trocas") return desenharTrocas();
   const d = estado.dados;
   if (!d) return;
   const busca = estado.busca.toLowerCase();
@@ -776,6 +789,162 @@ function encomendasDeExemplo() {
   };
 }
 
+// ---------- TROCAS (22/12/2026): modelo, tamanho e para quem enviar ----------
+const ETAPAS_TROCA = [
+  { id: "conferir", titulo: "Conferir", vazio: "Nada para conferir." },
+  { id: "produzir", titulo: "Produzir", vazio: "Nada para produzir." },
+  { id: "pronta", titulo: "Pronta para enviar", vazio: "—" },
+  { id: "enviada", titulo: "Enviada ✅", vazio: "—" },
+];
+const TROCA_PROXIMA = { conferir: "produzir", produzir: "pronta", pronta: "enviada" };
+const TROCA_ANTERIOR = { produzir: "conferir", pronta: "produzir", enviada: "pronta", cancelada: "conferir" };
+const TROCA_BOTAO = { produzir: "▶ Produzir", pronta: "▶ Ficou pronta", enviada: "▶ Já enviei" };
+
+// Junta por modelo e tamanho: é a lista que vai para a produção.
+function listaDeProducao() {
+  const ordem = (estado.tro.tamanhos || []);
+  const grupos = {};
+  for (const t of estado.tro.trocas.filter((x) => x.etapa === "produzir")) {
+    const k = t.produto + "|" + t.tamanho_quer;
+    const g = grupos[k] = grupos[k] || { produto: t.produto, tamanho: t.tamanho_quer, qtd: 0, chegaram: 0, pedidos: [] };
+    g.qtd += Number(t.quantidade || 1); if (t.volta.chegou) g.chegaram += Number(t.quantidade || 1);
+    g.pedidos.push(t.pedido ? "#" + t.pedido : t.nome || "sem pedido");
+  }
+  return Object.values(grupos).sort((a, b) => String(a.produto).localeCompare(String(b.produto), "pt-BR") || ordem.indexOf(a.tamanho) - ordem.indexOf(b.tamanho));
+}
+
+function trocaHtml(t) {
+  const prox = TROCA_PROXIMA[t.etapa];
+  const tamanhos = t.tamanho_quer ? (t.tamanho_tem ? esc(t.tamanho_tem) + " → " : "") + "<b>" + esc(t.tamanho_quer) + "</b>" : "tamanho novo: conferir";
+  return `
+    <div class="cartao enc ${t.volta.alerta ? "atencao" : ""}">
+      <div class="topo"><span class="nome">${esc(t.nome || "Cliente sem nome")}</span><span class="quando">${t.pedido ? "#" + esc(t.pedido) : ""}</span></div>
+      <div class="camisa">👕 ${esc(t.produto || "modelo: conferir")}</div>
+      <div class="camisa troca-tam">${tamanhos}${t.quantidade > 1 ? " · " + esc(t.quantidade) + " camisas" : ""}</div>
+      <div class="selos">${t.tipo === "defeito" ? '<span class="etiqueta esgotado">defeito</span>' : ""}
+        ${t.cidade ? '<span class="etiqueta">' + esc(t.cidade) + "</span>" : ""}${t.origem === "manual" ? '<span class="equipe">criada à mão</span>' : ""}</div>
+      ${t.etapa === "enviada" ? (t.rastreio_envio ? '<div class="vendeu">Enviada: ' + esc(t.rastreio_envio) + "</div>" : "")
+        : '<div class="' + (t.volta.chegou ? "vendeu" : t.volta.alerta ? "alerta" : "prox") + '">Camisa do cliente: ' + esc(t.volta.texto) + "</div>"}
+      ${t.observacao ? '<div class="frase resumo">' + esc(t.observacao) + "</div>" : ""}
+      <div class="acoes">
+        ${prox ? '<button class="principal" data-tetapa="' + prox + '" data-id="' + t.id + '">' + TROCA_BOTAO[prox] + "</button>" : ""}
+        <button data-teditar="${t.id}">✏️ Editar</button>
+        ${t.telefone ? '<a class="botao" href="https://api.whatsapp.com/send?phone=' + esc(String(t.telefone).replace(/\D/g, "")) + '" target="_blank" rel="noopener noreferrer">💬 Abrir conversa</a>' : ""}
+        ${TROCA_ANTERIOR[t.etapa] ? '<button class="discreto" data-tetapa="' + TROCA_ANTERIOR[t.etapa] + '" data-id="' + t.id + '">◀ voltar</button>' : ""}
+        ${t.etapa !== "cancelada" && t.etapa !== "enviada" ? '<button class="discreto" data-tetapa="cancelada" data-id="' + t.id + '">tirar da lista</button>' : ""}
+      </div>
+    </div>`;
+}
+
+function desenharTrocas() {
+  const d = estado.tro;
+  if (!d) return;
+  const busca = estado.busca.toLowerCase();
+  const passa = (t) => !busca || [t.nome, t.pedido, t.produto, t.tamanho_quer, t.cidade, t.codigo].join(" ").toLowerCase().includes(busca);
+  const na = (e) => d.trocas.filter((t) => t.etapa === e);
+  const pecas = (l) => l.reduce((s, t) => s + Number(t.quantidade || 1), 0);
+  const lista = listaDeProducao(), fora = na("cancelada");
+  app.innerHTML = `
+    ${cabecalho()}
+    <div class="faixa">
+      <div class="numero"><b>${pecas(na("produzir"))}</b><span>camisas para produzir</span></div>
+      <div class="numero ${na("conferir").length ? "alerta-num" : ""}"><b>${na("conferir").length}</b><span>trocas para conferir</span></div>
+      <div class="numero"><b>${pecas(na("pronta"))}</b><span>prontas para enviar</span></div>
+      <div class="filtros"><button class="novo-botao" id="novaTroca">+ Nova troca</button>
+        <input id="busca" placeholder="Buscar nome, pedido ou camisa" value="${esc(estado.busca)}"></div>
+    </div>
+    <div class="aviso">O robô cria o cartão quando gera o código de devolução. Em “Conferir”, veja o modelo e o tamanho antes de mandar produzir. O endereço de envio está no pedido da loja.</div>
+    <section class="producao"><div class="producao-topo"><h2>Lista de produção das trocas</h2>
+        ${lista.length ? '<button id="copiarProducao">📋 Copiar</button><button id="imprimirProducao">🖨️ Imprimir</button>' : ""}</div>
+      ${lista.length ? '<table><thead><tr><th>Camisa</th><th>Tamanho</th><th>Quantas</th><th>Já devolvidas</th><th>Pedidos</th></tr></thead><tbody>' +
+        lista.map((g) => "<tr><td>" + esc(g.produto) + "</td><td><b>" + esc(g.tamanho) + "</b></td><td><b>" + g.qtd + "</b></td><td>" + g.chegaram + " de " + g.qtd + "</td><td>" + esc(g.pedidos.join(", ")) + "</td></tr>").join("") + "</tbody></table>"
+        : '<div class="vazio">Nenhuma camisa na etapa Produzir.</div>'}</section>
+    <div class="quadro">
+      ${ETAPAS_TROCA.map((col) => {
+        const l = na(col.id).filter(passa);
+        return '<div class="coluna"><h2>' + col.titulo + '<span class="qtd">' + l.length + "</span></h2>" + (l.map(trocaHtml).join("") || '<div class="vazio">' + col.vazio + "</div>") + "</div>";
+      }).join("")}
+    </div>
+    <div class="perdidas"><button class="discreto" id="verFora">${estado.verFora ? "Esconder" : "Ver"} tiradas da lista (${fora.length})</button>
+      ${estado.verFora ? '<div class="quadro">' + (fora.map(trocaHtml).join("") || '<div class="vazio">Nenhuma.</div>') + "</div>" : ""}</div>`;
+  ligarCabecalho();
+  const b = document.getElementById("busca");
+  b.oninput = () => { estado.busca = b.value; const pos = b.selectionStart; desenhar(); const nb = document.getElementById("busca"); nb.focus(); nb.setSelectionRange(pos, pos); };
+  document.getElementById("novaTroca").onclick = () => formularioTroca(null);
+  document.getElementById("verFora").onclick = () => { estado.verFora = !estado.verFora; desenhar(); };
+  const c = document.getElementById("copiarProducao"); if (c) c.onclick = async () => {
+    const texto = "PRODUÇÃO DAS TROCAS\n" + lista.map((g) => g.qtd + "x " + g.produto + " - " + g.tamanho + " (" + g.pedidos.join(", ") + ")").join("\n");
+    try { await navigator.clipboard.writeText(texto); aviso("Lista copiada"); } catch (e) { aviso("Não deu para copiar. Use Imprimir."); }
+  };
+  const p = document.getElementById("imprimirProducao"); if (p) p.onclick = () => window.print();
+  app.querySelectorAll("[data-tetapa]").forEach((el) => el.onclick = () => moverTroca(Number(el.dataset.id), el.dataset.tetapa));
+  app.querySelectorAll("[data-teditar]").forEach((el) => el.onclick = () => formularioTroca(d.trocas.find((t) => t.id === Number(el.dataset.teditar))));
+}
+
+async function moverTroca(id, etapa) {
+  const t = estado.tro.trocas.find((x) => x.id === id);
+  if (!t) return;
+  if (etapa === "produzir" && (!t.produto || !t.tamanho_quer)) { aviso("Preencha o modelo e o tamanho novo"); return formularioTroca(t); }
+  if (etapa === "enviada" && !t.volta.chegou && !confirm("A camisa antiga deste cliente ainda não consta como recebida. Marcar como enviada mesmo assim?")) return;
+  const antes = t.etapa; t.etapa = etapa; desenhar();
+  if (estado.exemplo) return;
+  try {
+    const r = await chamar("troca_mover", { id, etapa });
+    if (!r.ok) { t.etapa = antes; desenhar(); aviso(r.mensagem || "Não deu para mover."); } else carregar();
+  } catch (e) { t.etapa = antes; desenhar(); aviso(e.message || "Sem conexão."); }
+}
+
+function formularioTroca(t) {
+  const v = (k) => esc(t && t[k] != null ? t[k] : "");
+  const tam = (k) => '<option value="">—</option>' + (estado.tro.tamanhos || []).map((x) => "<option" + (t && t[k] === x ? " selected" : "") + ">" + x + "</option>").join("");
+  const j = janela(`
+    <h3>${t ? "Editar troca" : "Nova troca"}</h3>
+    <div class="form">
+      <label>Nome do cliente<input id="t_nome" maxlength="80" value="${v("nome")}"></label>
+      <label>Número do pedido<input id="t_pedido" inputmode="numeric" maxlength="8" value="${v("pedido")}"></label>
+      <label class="largo">Camisa que vamos enviar (modelo)<input id="t_produto" maxlength="120" value="${v("produto")}"></label>
+      <label>Tamanho que ele tem<select id="t_tem">${tam("tamanho_tem")}</select></label>
+      <label>Tamanho que ele quer<select id="t_quer">${tam("tamanho_quer")}</select></label>
+      <label>Quantidade<input id="t_qtd" inputmode="numeric" maxlength="2" value="${v("quantidade") || 1}"></label>
+      <label>Cidade<input id="t_cidade" maxlength="60" value="${v("cidade")}"></label>
+      <label>Telefone (WhatsApp)<input id="t_tel" maxlength="20" value="${v("telefone")}"></label>
+      <label>Código da devolução<input id="t_cod" maxlength="13" value="${v("codigo")}"></label>
+      <label>Rastreio da camisa nova<input id="t_rast" maxlength="30" placeholder="quando enviar" value="${v("rastreio_envio")}"></label>
+      <label class="largo">Observação<textarea id="t_obs" maxlength="400" rows="2">${v("observacao")}</textarea></label>
+    </div>
+    <div class="aviso" style="margin:8px 0 0">Mais de uma camisa? Faça um cartão para cada modelo ou tamanho.</div>
+    <div class="msg" id="t_msg"></div>
+    <div class="acoes"><button class="principal" id="salvar">Salvar</button><button id="cancelar">Cancelar</button></div>`);
+  j.querySelector("#cancelar").onclick = () => j.remove();
+  j.querySelector("#salvar").onclick = async () => {
+    const val = (id) => j.querySelector(id).value;
+    const corpo = { id: t ? t.id : undefined, nome: val("#t_nome"), pedido: val("#t_pedido"), produto: val("#t_produto"), tamanho_tem: val("#t_tem"),
+      tamanho_quer: val("#t_quer"), quantidade: val("#t_qtd"), cidade: val("#t_cidade"), telefone: val("#t_tel"), codigo: val("#t_cod"),
+      rastreio_envio: val("#t_rast"), observacao: val("#t_obs") };
+    if (estado.exemplo) { j.remove(); aviso("No exemplo nada é salvo"); return; }
+    const botao = j.querySelector("#salvar"); botao.disabled = true;
+    try {
+      const r = await chamar("troca_salvar", corpo);
+      if (!r.ok) { botao.disabled = false; j.querySelector("#t_msg").textContent = r.mensagem || "Não deu para salvar."; return; }
+      j.remove(); aviso("Salvo"); carregar();
+    } catch (er) { botao.disabled = false; j.querySelector("#t_msg").textContent = er.message || "Sem conexão."; }
+  };
+}
+
+function trocasDeExemplo() {
+  const t = (id, etapa, nome, pedido, produto, tem, quer, volta, extra) => Object.assign({ id, etapa, nome: nome + " (exemplo)", pedido, produto, tamanho_tem: tem, tamanho_quer: quer,
+    quantidade: 1, tipo: "troca", origem: "robô", telefone: "5531900000000", cidade: "Belo Horizonte/MG", volta }, extra || {});
+  const chegou = { chegou: true, texto: "chegou aqui em 10/01", alerta: false }, indo = { chegou: false, texto: "a caminho", alerta: false };
+  return { tamanhos: ["PP", "P", "M", "G", "GG", "GGG", "GGGG"], trocas: [
+    t(1, "conferir", "Ana", 90001, null, "M", "G", indo, { observacao: "troca de modelo: quer a camisa branca no G" }),
+    t(2, "produzir", "Bruno", 90002, "Camisa Retrô Gana Black Stars", "M", "G", chegou),
+    t(3, "produzir", "Carla", 90003, "Camisa Retrô Gana Black Stars", "GG", "G", { chegou: false, texto: "na agência, esperando você retirar", alerta: true }),
+    t(4, "produzir", "Davi", 90004, "Camisa Congo Heritage", "M", "P", { chegou: false, texto: "o cliente ainda não postou", alerta: false }, { cidade: "Salvador/BA" }),
+    t(5, "pronta", "Elisa", 90005, "Camisa Retrô Jamaica", "P", "M", chegou),
+    t(6, "enviada", "Fábio", 90006, "Camisa Retrô Zaire 1974", "G", "GG", chegou, { rastreio_envio: "AA000000000BR" }),
+  ] };
+}
+
 // Vendas da semana por quem chamou (o que comprou sem ninguém chamar aparece como "sem contato").
 function placar(d) {
   const p = (d.semana && d.semana.por_pessoa) || {};
@@ -839,6 +1008,7 @@ const iniciais = (n) => String(n || "?").replace(/\(.*?\)/g, "").trim().split(/\
 const chipGrupo = (g) => { const c = corGrupo(g); return `<span class="cl-chip" style="background:${c[1]};color:${c[2]}">${esc(g || "sem compra")}</span>`; };
 const pode = (ok, nome) => `<span class="cl-pode ${ok ? "" : "nao"}">${nome}</span>`;
 const ICONES = {
+  trocas: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>',
   resolver: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
   oportunidades: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v6h-4z"/></svg>',
   encomendas: '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7"/></svg>',
@@ -854,7 +1024,7 @@ function desenharClientes() {
     <div class="cl">
       <aside class="cl-menu">
         <div class="cl-logo"><i>AR</i><div><b>Autêntica Retrô</b><small>CRM</small></div></div>
-        ${nav("resolver", "A resolver")}${nav("oportunidades", "Oportunidades")}${nav("encomendas", "Encomendas e atacado")}${nav("clientes", "Clientes")}
+        ${nav("resolver", "A resolver")}${nav("oportunidades", "Oportunidades")}${nav("encomendas", "Encomendas e atacado")}${nav("trocas", "Trocas")}${nav("clientes", "Clientes")}
         <div class="cl-pe"><span>Entrou como <b>${estado.exemplo ? "exemplo" : esc(String(estado.email || "").split("@")[0])}</b></span>
           ${estado.exemplo ? "" : `<button class="cl-b3d" id="sair">Sair</button>`}</div>
       </aside>
