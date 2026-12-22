@@ -237,6 +237,11 @@ body.ocupado::before{content:"";position:fixed;top:0;left:0;width:100%;height:3p
   .cl-topo { padding: 12px; } .cl-main { padding: 14px 12px 32px; }
   .cl-filtros label, .cl-filtros input, .cl-filtros select { width: 100%; min-width: 0; }
 }
+
+/* ---- FACE ID ---- */
+.entrada .face-entrar { background: linear-gradient(180deg, #c8343a, #9b2226); font-weight: 600; margin-bottom: 6px; }
+.entrada .face-ou { margin: 10px 0 12px; font-size: 14px; text-align: center; }
+header button.face-ativar { background: #c8343a; border-color: #c8343a; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -1108,6 +1113,77 @@ function exemploCliResposta(acao, corpo) {
 }
 
 // Começo: com sessão aberta vai direto ao quadro; senão, tela de entrada. O quadro se atualiza sozinho a cada 5 min.
+
+// ---------- FACE ID (22/12/2026) ----------
+// O iPhone guarda uma chave secreta que só sai com o rosto do dono; o servidor confere a assinatura.
+const b64uParaBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const bytesParaB64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const faceDisponivel = () => location.protocol === "https:" && !!window.PublicKeyCredential && !!navigator.credentials;
+const faceAtivo = () => { try { return localStorage.getItem("crm_face") === "1"; } catch (e) { return false; } };
+const faceErro = (e) => e && (e.name === "NotAllowedError" || e.name === "AbortError") ? "Face ID cancelado." : "Não deu para usar o Face ID. Use o código por e-mail.";
+
+async function entrarComFace() {
+  const botao = document.getElementById("faceEntrar"); if (botao) botao.disabled = true;
+  try {
+    const ini = await chamar("face_inicio", {});
+    if (!ini.ok) return telaEntrada(1, "", ini.mensagem);
+    const o = ini.opcoes;
+    const c = await navigator.credentials.get({ publicKey: { challenge: b64uParaBytes(o.challenge), rpId: o.rpId, timeout: o.timeout,
+      userVerification: "required", allowCredentials: [] } });
+    const r = c.response;
+    const d = await chamar("face_entrar", { resposta: { id: c.id, rawId: bytesParaB64u(c.rawId), type: c.type, clientExtensionResults: {},
+      response: { clientDataJSON: bytesParaB64u(r.clientDataJSON), authenticatorData: bytesParaB64u(r.authenticatorData),
+        signature: bytesParaB64u(r.signature), userHandle: r.userHandle ? bytesParaB64u(r.userHandle) : undefined } } });
+    if (!d.ok) return telaEntrada(1, "", d.mensagem);
+    try { localStorage.setItem("crm_face", "1"); } catch (e) { /* nada */ }
+    estado.token = d.token; guardarSessao(d.token); carregar();
+  } catch (e) { telaEntrada(1, "", e && e.message && !e.name ? e.message : faceErro(e)); }
+}
+
+async function ativarFace() {
+  const botao = document.getElementById("faceAtivar"); if (botao) botao.disabled = true;
+  try {
+    const ini = await chamar("face_cadastro_inicio", {});
+    if (!ini.ok) { aviso(ini.mensagem || "Não deu agora."); return desenhar(); }
+    const o = ini.opcoes;
+    const c = await navigator.credentials.create({ publicKey: { ...o, challenge: b64uParaBytes(o.challenge),
+      user: { ...o.user, id: b64uParaBytes(o.user.id) },
+      excludeCredentials: (o.excludeCredentials || []).map((x) => ({ ...x, id: b64uParaBytes(x.id) })) } });
+    const r = c.response;
+    const d = await chamar("face_cadastro_salvar", { aparelho: /iPhone/.test(navigator.userAgent) ? "iPhone" : /iPad/.test(navigator.userAgent) ? "iPad" : "celular",
+      resposta: { id: c.id, rawId: bytesParaB64u(c.rawId), type: c.type, clientExtensionResults: {},
+        response: { clientDataJSON: bytesParaB64u(r.clientDataJSON), attestationObject: bytesParaB64u(r.attestationObject),
+          transports: r.getTransports ? r.getTransports() : undefined } } });
+    if (d.ok) { try { localStorage.setItem("crm_face", "1"); } catch (e) { /* nada */ } }
+    aviso(d.ok ? (d.mensagem || "Face ID ativado! Da próxima vez, entre com ele.") : (d.mensagem || "Não deu para ativar."));
+  } catch (e) {
+    if (e && e.name === "InvalidStateError") { try { localStorage.setItem("crm_face", "1"); } catch (x) { /* nada */ } aviso("O Face ID já está ativado neste aparelho."); }
+    else aviso(e && e.message && !e.name ? e.message : faceErro(e));
+  }
+  desenhar();
+}
+
+const telaEntradaSemFace = telaEntrada;
+telaEntrada = function (passo, email, msg) {
+  telaEntradaSemFace(passo, email, msg);
+  if (passo !== 1 || !faceDisponivel()) return;
+  const caixa = document.querySelector(".entrada .msg");
+  caixa.insertAdjacentHTML("beforebegin", '<button id="faceEntrar" class="face-entrar">🙂 Entrar com Face ID</button>' +
+    '<p class="face-ou">' + (faceAtivo() ? "ou entre com o código por e-mail:" : "Primeira vez neste aparelho? Entre com o código por e-mail e depois toque em <b>Ativar Face ID</b>.") + "</p>");
+  document.getElementById("faceEntrar").onclick = entrarComFace;
+};
+const cabecalhoSemFace = cabecalho;
+cabecalho = function () {
+  const h = cabecalhoSemFace();
+  return faceDisponivel() && !faceAtivo() && !estado.exemplo
+    ? h.replace('<button id="atualizar">', '<button id="faceAtivar" class="face-ativar">🙂 Ativar Face ID</button><button id="atualizar">') : h;
+};
+const ligarCabecalhoSemFace = ligarCabecalho;
+ligarCabecalho = function () {
+  ligarCabecalhoSemFace();
+  const b = document.getElementById("faceAtivar"); if (b) b.onclick = ativarFace;
+};
+
 if (location.hash === "#exemplo") { estado.exemplo = true; estado.dados = dadosDeExemplo(); estado.pend = pendenciasDeExemplo(); desenhar(); }
 else if (estado.token) carregar(); else telaEntrada(1, "", "");
 // A aba Clientes não se atualiza sozinha: cada leitura conta no limite do dia e fica no registro.
