@@ -3,8 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="CRM AR">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" type="image/png" href="icone-180.png">
 <!-- Segurança: esta página só conversa com o sistema do robô; não carrega nada de fora e não guarda dados de clientes. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vzdvlffphtmqhspgokmx.supabase.co; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vzdvlffphtmqhspgokmx.supabase.co; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="theme-color" content="#1d1d1b">
@@ -207,6 +214,7 @@ body.ocupado::before{content:"";position:fixed;top:0;left:0;width:100%;height:3p
 /* ---- CELULAR ---- */
 @media (max-width: 760px) {
   body { overflow-wrap: anywhere; }
+  body { -webkit-tap-highlight-color: transparent; }
   header { position: sticky; top: 0; z-index: 9; flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
   header h1 { flex: 1; } header .quem { display: none; }
   header button { min-height: 40px; }
@@ -253,8 +261,15 @@ function novoCli() {
     uso: { clientes_listados: 0, fichas: 0, contatos: 0 }, carregando: false, fichas: {} };
 }
 
-// A chave da sessão fica só nesta aba (some ao fechar o Chrome). Nenhum dado de cliente é guardado no computador.
-try { estado.token = sessionStorage.getItem("crm_sessao"); } catch (e) { estado.token = null; }
+// A chave da entrada fica guardada neste aparelho por até 12 h (some antes ao tocar em Sair). Nenhum dado de cliente é guardado.
+const SESSAO_MS = 12 * 3600000;
+function guardarSessao(t) { try { localStorage.setItem("crm_sessao", JSON.stringify({ t, ate: Date.now() + SESSAO_MS })); } catch (e) { /* vale só enquanto a tela estiver aberta */ } }
+function apagarSessao() { try { localStorage.removeItem("crm_sessao"); sessionStorage.removeItem("crm_sessao"); } catch (e) { /* nada */ } }
+try {
+  const s = JSON.parse(localStorage.getItem("crm_sessao") || "null");
+  estado.token = s && typeof s.t === "string" && s.ate > Date.now() ? s.t : null;
+  if (!estado.token) localStorage.removeItem("crm_sessao");
+} catch (e) { estado.token = null; }
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const reais = (v) => "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -327,7 +342,7 @@ function telaEntrada(passo, email, msg) {
         const d = await chamar("entrar", { email, codigo: campo.value.trim() });
         if (!d.ok) { botao.disabled = false; return telaEntrada(2, email, d.mensagem); }
         estado.token = d.token;
-        try { sessionStorage.setItem("crm_sessao", d.token); } catch (e) { /* sem problema: vale só nesta tela */ }
+        guardarSessao(d.token);
         carregar();
       }
     } catch (e) { botao.disabled = false; telaEntrada(passo, email, e.message || "Sem conexão. Tente de novo."); }
@@ -342,7 +357,7 @@ function telaEntrada(passo, email, msg) {
 function sair(avisar = true) {
   if (estado.token && avisar) chamar("sair", {}).catch(() => {});
   estado.token = null; estado.dados = null; estado.exemplo = false; estado.cli = novoCli();
-  try { sessionStorage.removeItem("crm_sessao"); } catch (e) { /* nada */ }
+  apagarSessao();
   telaEntrada(1, "", avisar ? "Você saiu do CRM." : "Sua entrada venceu. Entre de novo.");
 }
 
@@ -1098,6 +1113,7 @@ else if (estado.token) carregar(); else telaEntrada(1, "", "");
 // A aba Clientes não se atualiza sozinha: cada leitura conta no limite do dia e fica no registro.
 setInterval(() => { if (estado.token && !document.hidden && estado.aba !== "resolver" && estado.aba !== "clientes") carregar(); }, 5 * 60000);
 setInterval(() => { if (estado.token && !document.hidden && estado.aba === "resolver") carregar(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && estado.token && !estado.exemplo && estado.aba !== "clientes") carregar(); });
 </script>
 </body>
 </html>
